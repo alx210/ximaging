@@ -100,7 +100,6 @@ static int read_rgb_scanlines(struct img_file *img,
 	img_scanline_cbt cb, void *cdata);
 static int read_cm_scanlines(struct img_file *img,
 	img_scanline_cbt cb, void *cdata);
-static int build_grs_cmap(struct img_file *img, void *buffer);
 static void bswap_header(struct tga_header *hdr);
 static void bswap_footer(struct tga_footer *ftr);
 static void close_image(struct img_file *img);
@@ -152,57 +151,64 @@ static int read_rgb_scanlines(struct img_file *img,
 	size_t read;
 	size_t (*read_fp)(void*,size_t,size_t,FILE*);
 	
-	read_fp=(is_big_endian())? &fread_be:&fread;
-	if(fseek(ld->file,ld->data_offset,SEEK_SET)== -1)
+	read_fp = (is_big_endian())? &fread_be : &fread;
+
+	if(fseek(ld->file, ld->data_offset, SEEK_SET) == -1)
 		return IMG_EFILE;
-	bypp=ld->hdr.im_bpp/8;
-	
-	scl_size=img->width*(img->bpp/8);
-	buffer=malloc(scl_size);
+
+	bypp = ld->hdr.im_bpp / 8;
+
+	scl_size = img->width * (img->bpp / 8);
+	buffer = malloc(scl_size);
 	if(!buffer) return IMG_ENOMEM;
-	
-	if(ld->hdr.im_type==TGA_IMT_RLE_RGB){
+
+	if( (ld->hdr.im_type == TGA_IMT_RLE_RGB) ||
+		(ld->hdr.im_type == TGA_IMT_RLE_BW) ){
+
 		size_t total, run, i;
 		int lead;
 		unsigned char chunk[4];
 		unsigned char *ptr;
 		
-		for(iscl=0; iscl<img->height; iscl++){
-			ptr=buffer;
-			total=0;
+		for(iscl = 0; iscl < img->height; iscl++){
+			ptr = buffer;
+			total = 0;
 
-			while(total<scl_size){
-				lead=fgetc(ld->file);
-				run=(lead&0x7f)+1;
-				total+=(run*bypp);
-				if(total>scl_size){
+			while(total < scl_size){
+				lead = fgetc(ld->file);
+				run = (lead & 0x7f) + 1;
+				total += (run * bypp);
+				if(total > scl_size){
 					free(buffer);
 					return IMG_EFILE;
 				}
-				if(lead&0x80){
-					(*read_fp)(chunk,bypp,1,ld->file);
-					for(i=0; i<run; ptr+=bypp, i++){
-						memcpy(ptr,chunk,bypp);
+				if(lead & 0x80){
+					(*read_fp)(chunk, bypp, 1, ld->file);
+					
+					for(i = 0; i < run; ptr += bypp, i++){
+						memcpy(ptr, chunk, bypp);
 					}
 				}else{
-					read=(*read_fp)(ptr,bypp,run,ld->file);
-					ptr+=(run*bypp);
+					read = (*read_fp)(ptr, bypp, run, ld->file);
+					ptr += (run * bypp);
 				}
-				if(feof(ld->file)||ferror(ld->file)){
+				if(feof(ld->file) || ferror(ld->file)){
 					free(buffer);
 					return IMG_EFILE;
 				}
 			}
-			if((*cb)(iscl,buffer,cdata)==IMG_READ_CANCEL) break;
+			if((*cb)(iscl, buffer, cdata) == IMG_READ_CANCEL) break;
 		}
-	}else{
-		for(iscl=0; iscl<img->height; iscl++){
-			read=(*read_fp)(buffer,bypp,img->width,ld->file);
-			if(read<img->width){
+	} else {
+		for(iscl = 0; iscl < img->height; iscl++){
+			read = (*read_fp)(buffer, bypp, img->width, ld->file);
+			
+			if(read < img->width){
 				free(buffer);
 				return IMG_EFILE;
 			}
-			if((*cb)(iscl,buffer,cdata)==IMG_READ_CANCEL) break;
+			
+			if((*cb)(iscl, buffer, cdata) == IMG_READ_CANCEL) break;
 		}
 	}
 	free(buffer);
@@ -248,11 +254,11 @@ static int read_cm_scanlines(struct img_file *img,
 	unsigned int iscl;
 	unsigned int scl_size;
 	
-	if(fseek(ld->file,ld->data_offset,SEEK_SET)== -1)
+	if(fseek(ld->file, ld->data_offset, SEEK_SET) == -1)
 		return IMG_EFILE;
 	
-	scl_size=img->width*(img->bpp/8);
-	buffer=malloc(scl_size);
+	scl_size = img->width * (img->bpp / 8);
+	buffer = malloc(scl_size);
 	
 	if(ld->hdr.im_type == TGA_IMT_RLE_PAL ||
 	 ld->hdr.im_type == TGA_IMT_RLE_BW){
@@ -260,58 +266,48 @@ static int read_cm_scanlines(struct img_file *img,
 		size_t total, run;
 		int cur;
 
-		for(iscl=0; iscl<img->height; iscl++){
-			ptr=buffer;
-			total=0;
-			while(total<scl_size){
-				cur=fgetc(ld->file);
-				run=(cur&0x7f)+1;
-				total+=run;
-				if(total>scl_size){
+		for(iscl = 0; iscl < img->height; iscl++){
+			ptr = buffer;
+			total = 0;
+			
+			while(total < scl_size){
+				cur = fgetc(ld->file);
+				run = (cur & 0x7f) + 1;
+				total += run;
+				
+				if(total > scl_size){
 					free(buffer);
 					return IMG_EFILE;
 				}
-				if(cur&0x80){
-					cur=fgetc(ld->file);
-					memset(ptr,cur,run);
-				}else{
-					read=fread(ptr,1,run,ld->file);
-					if(read<run){
+				
+				if(cur & 0x80) {
+					cur = fgetc(ld->file);
+					memset(ptr, cur, run);
+				} else {
+					read = fread(ptr, 1, run, ld->file);
+					if(read < run){
 						free(buffer);
 						return IMG_EFILE;
 					}
 				}
-				ptr+=run;
-				if(feof(ld->file)||ferror(ld->file)){
+				ptr += run;
+				if(feof(ld->file) || ferror(ld->file)){
 					free(buffer);
 					return IMG_EFILE;
 				}
 			}
-			if((*cb)(iscl,buffer,cdata)==IMG_READ_CANCEL) break;
+			if((*cb)(iscl, buffer, cdata) == IMG_READ_CANCEL) break;
 		}
 	}else{
-		for(iscl=0; iscl<img->height; iscl++){
-			read=fread(buffer,1,scl_size,ld->file);
-			if(read<scl_size){
+		for(iscl = 0; iscl < img->height; iscl++){
+			read = fread(buffer, 1, scl_size, ld->file);
+			if(read < scl_size){
 				free(buffer);
 				return IMG_EFILE;
 			}
-			if((*cb)(iscl,buffer,cdata)==IMG_READ_CANCEL) break;
+			if((*cb)(iscl, buffer, cdata) == IMG_READ_CANCEL) break;
 		}
 	}
-	return 0;
-}
-
-
-static int build_grs_cmap(struct img_file *img, void *buffer)
-{
-	char *ptr = (char*) buffer;
-	unsigned int i;
-	
-	for(i = 0; i < 256; i++) {
-		ptr[i * 3] = ptr[i * 3 + 1] = ptr[i * 3 + 2] = i;
-	}
-	
 	return 0;
 }
 
@@ -325,28 +321,28 @@ int img_open_tga(char *file_name, struct img_file *img, int flags)
 	struct tga_ld *ld;
 	size_t read;
 	char signature[18];
-	int has_footer=0;
+	int has_footer = 0;
 	
-	memset(img,0,sizeof(struct img_file));	
-	if(stat(file_name,&st)== -1) return IMG_EIO;
-	img->cr_time=st.st_mtime;
+	memset(img, 0, sizeof(struct img_file));	
+	if(stat(file_name,&st) == -1) return IMG_EIO;
+	img->cr_time = st.st_mtime;
 
 	file=fopen(file_name,"r");
 	if(!file) return IMG_EIO;
 	
 	/* read header fields */
-	hdr.id_len=fgetc(file);
-	hdr.cm_type=fgetc(file);
-	hdr.im_type=fgetc(file);
-	fread(&hdr.cm_first,2,1,file);
-	fread(&hdr.cm_length,2,1,file);
-	hdr.cm_esize=fgetc(file);
-	fread(&hdr.im_origin_x,2,1,file);
-	fread(&hdr.im_origin_y,2,1,file);	
-	fread(&hdr.im_width,2,1,file);
-	fread(&hdr.im_height,2,1,file);
-	hdr.im_bpp=fgetc(file);
-	hdr.im_desc=fgetc(file);
+	hdr.id_len = fgetc(file);
+	hdr.cm_type = fgetc(file);
+	hdr.im_type = fgetc(file);
+	fread(&hdr.cm_first, 2, 1, file);
+	fread(&hdr.cm_length, 2, 1, file);
+	hdr.cm_esize = fgetc(file);
+	fread(&hdr.im_origin_x, 2, 1, file);
+	fread(&hdr.im_origin_y, 2, 1, file);	
+	fread(&hdr.im_width, 2, 1, file);
+	fread(&hdr.im_height, 2, 1, file);
+	hdr.im_bpp = fgetc(file);
+	hdr.im_desc = fgetc(file);
 	
 	/* check for errors */
 	if(ferror(file) || feof(file) || !hdr.im_bpp ||
@@ -358,15 +354,15 @@ int img_open_tga(char *file_name, struct img_file *img, int flags)
 	if(is_big_endian()) bswap_header(&hdr);
 
 	/* check if footer is present and read it if so */
-	fseek(file,-(strlen(TGA_SIGNATURE)+1),SEEK_END);
-	read=fread(signature,strlen(TGA_SIGNATURE)+1,1,file);
+	fseek(file, -(strlen(TGA_SIGNATURE) + 1), SEEK_END);
+	read = fread(signature, strlen(TGA_SIGNATURE) + 1, 1, file);
 
-	if(read && !strncmp(signature,TGA_SIGNATURE,strlen(TGA_SIGNATURE))){
-		has_footer=1;
-		fseek(file,-((TGA_FOOTER_SIZE)+
-			(strlen(TGA_SIGNATURE)+1)),SEEK_CUR);
-		fread(&ftr.ext_area_offset,1,4,file);
-		fread(&ftr.dev_dir_offset,1,4,file);
+	if(read && !strncmp(signature, TGA_SIGNATURE, strlen(TGA_SIGNATURE))){
+		has_footer = 1;
+		fseek(file, -((TGA_FOOTER_SIZE) +
+			(strlen(TGA_SIGNATURE) + 1)), SEEK_CUR);
+		fread(&ftr.ext_area_offset, 1, 4, file);
+		fread(&ftr.dev_dir_offset, 1, 4, file);
 		if(ferror(file) || feof(file)){
 			fclose(file);
 			return IMG_EFILE;
@@ -375,7 +371,9 @@ int img_open_tga(char *file_name, struct img_file *img, int flags)
 	}
 	
 	/* check if we can read this type */
-	if(hdr.im_type==0 || hdr.im_type>11 || (hdr.cm_type && hdr.im_bpp>8)){
+	if(hdr.im_type == 0 || hdr.im_type > 11 ||
+		(hdr.cm_type && hdr.im_bpp > 8)) {
+
 		fclose(file);
 		return IMG_EUNSUP;
 	}
@@ -386,43 +384,42 @@ int img_open_tga(char *file_name, struct img_file *img, int flags)
 		return IMG_ENOMEM;
 	}
 	
-	memset(ld,0,sizeof(struct tga_ld));
+	memset(ld, 0, sizeof(struct tga_ld));
 	
-	ld->file=file;
-	ld->data_offset=TGA_HEADER_SIZE+hdr.id_len;
-	memcpy(&ld->hdr,&hdr,sizeof(struct tga_header));
+	ld->file = file;
+	ld->data_offset = TGA_HEADER_SIZE + hdr.id_len;
+	memcpy(&ld->hdr, &hdr, sizeof(struct tga_header));
 		
-	img->loader_data=(void*)ld;
-	img->close_fnc=&close_image;
-	img->width=hdr.im_width;
-	img->height=hdr.im_height;
-	img->bpp=hdr.im_bpp;
-	img->orig_bpp=hdr.im_bpp;
+	img->loader_data = (void*)ld;
+	img->close_fnc = &close_image;
+	img->width = hdr.im_width;
+	img->height = hdr.im_height;
+	img->bpp = hdr.im_bpp;
+	img->orig_bpp = hdr.im_bpp;
 
 	switch(hdr.im_type){
 		case TGA_IMT_RAW_PAL:
 		case TGA_IMT_RLE_PAL:
 		/* color mapped images */
-		ld->cmap_offset=ld->data_offset;
-		ld->data_offset+=hdr.cm_length*(hdr.cm_esize/8);
-		img->format=IMG_PSEUDO;
-		img->read_cmap_fnc=&read_cmap;
-		img->read_scanlines_fnc=&read_cm_scanlines;
+		ld->cmap_offset = ld->data_offset;
+		ld->data_offset += hdr.cm_length * (hdr.cm_esize / 8);
+		img->format = IMG_PSEUDO;
+		img->read_cmap_fnc = &read_cmap;
+		img->read_scanlines_fnc = &read_cm_scanlines;
 		break;
 		
 		case TGA_IMT_RAW_RGB:
 		case TGA_IMT_RLE_RGB:
 		/* high/true-color images */
-		img->format=IMG_DIRECT;
-		img->read_scanlines_fnc=&read_rgb_scanlines;
+		img->format = IMG_DIRECT;
+		img->read_scanlines_fnc = &read_rgb_scanlines;
 		break;
 		
 		case TGA_IMT_RAW_BW:
 		case TGA_IMT_RLE_BW:
 		/* grayscale */
-		img->format = IMG_PSEUDO;
-		img->read_cmap_fnc = &build_grs_cmap;
-		img->read_scanlines_fnc = &read_cm_scanlines;
+		img->format = IMG_DIRECT;
+		img->read_scanlines_fnc = &read_rgb_scanlines;		
 		break;
 		
 		default:
@@ -432,58 +429,70 @@ int img_open_tga(char *file_name, struct img_file *img, int flags)
 	}
 
 	switch(hdr.im_bpp){
-		case 16:
-		img->red_mask=TGA_16RMASK;
-		img->green_mask=TGA_16GMASK;
-		img->blue_mask=TGA_16BMASK;
+		case 8:
+		img->green_mask = img->blue_mask = img->red_mask = 0x000000ff;
 		break;
+		
+		case 16:
+		if(TGA_IMD_ALPHABITS(hdr.im_desc)) {
+			img->green_mask = img->blue_mask = img->red_mask = 0x000000ff;
+			img->alpha_mask = 0x0000ff00;
+		} else {
+			img->red_mask = TGA_16RMASK;
+			img->green_mask = TGA_16GMASK;
+			img->blue_mask = TGA_16BMASK;
+		}
+		break;
+
 		case 32:
 		if(TGA_IMD_ALPHABITS(hdr.im_desc))
 			img->alpha_mask=TGA_32AMASK;
+
 		case 24:
-		img->red_mask=TGA_24RMASK;
-		img->green_mask=TGA_24GMASK;
-		img->blue_mask=TGA_24BMASK;
+		img->red_mask = TGA_24RMASK;
+		img->green_mask = TGA_24GMASK;
+		img->blue_mask = TGA_24BMASK;
 		break;
 	}
 
 	/* set transform flags */
 	switch(TGA_IMD_ORIGIN(hdr.im_desc)){
 		case TGA_ORIGIN_BL:
-		img->tform=IMGT_VFLIP;
+		img->tform = IMGT_VFLIP;
 		break;
 		case TGA_ORIGIN_BR:
-		img->tform=IMGT_VFLIP|IMGT_HFLIP;
+		img->tform = IMGT_VFLIP | IMGT_HFLIP;
 		break;
 		case TGA_ORIGIN_TR:
-		img->tform=IMGT_HFLIP;
+		img->tform = IMGT_HFLIP;
 		break;
 	}
 	
-	/* get extended attributes if presend */
+	/* get extended attributes if present */
 	if(has_footer && ftr.ext_area_offset){
 		uint8_t attrib;
 		union {	uint8_t argb[4]; uint32_t pixel; } bg;
 		
 		/* attributes */
-		fseek(file,ftr.ext_area_offset+494,SEEK_SET);
+		fseek(file, ftr.ext_area_offset + 494,SEEK_SET);
 		attrib=fgetc(file);
 
-		if(attrib<3){
+		if(attrib < 3){
 			/* undefined data in the alpha channel */
-			img->alpha_mask=0;
-		}else if(attrib==4){
+			img->alpha_mask = 0;
+		}else if(attrib == 4){
 			/* pre-multiplied alpha */
-			img->flags|=IMGF_PMALPHA;
+			img->flags |= IMGF_PMALPHA;
 		}
 		/* Key Color (background) */
-		fseek(file,ftr.ext_area_offset+470,SEEK_SET);
-		fread(&bg.argb,4,1,file);
+		fseek(file, ftr.ext_area_offset + 470, SEEK_SET);
+		fread(&bg.argb, 4, 1, file);
+		
 		if(bg.pixel){
-			img->flags|=IMGF_BGCOLOR;
-			img->bg_pixel=(((uint32_t)bg.argb[0]<<24)|
+			img->flags |= IMGF_BGCOLOR;
+			img->bg_pixel = (((uint32_t)bg.argb[0]<<24)|
 				((uint32_t)bg.argb[1]<<16)|
-				((uint32_t)bg.argb[2]<<8)|bg.argb[3]);
+				((uint32_t)bg.argb[2]<<8) | bg.argb[3]);
 		}
 	}
 	return 0;
