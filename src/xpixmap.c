@@ -124,16 +124,17 @@ static int parse_color(struct color *c, int ctype, char *cval)
 {
 	int res;
 	
-	if(!strcasecmp(cval,"none")){
-		c->r=c->g=c->b=c->a=0;
+	if(!strcasecmp(cval, "none")){
+		c->r = c->g = c->b = c->a = 0;
 		return 0;
 	}
 	
 	/* TBD: support for HSV */
 	if(cval[0]=='%') return IMG_EUNSUP;
-	c->a=255;
 	
-	if(ctype=='c' && cval[0]=='#'){
+	c->a = 255;
+	
+	if((ctype == 'c' || ctype == 'g') && cval[0]=='#'){
 		char r[5], g[5], b[5];
 		int len, csize;
 
@@ -162,10 +163,12 @@ static int parse_color(struct color *c, int ctype, char *cval)
 			c->b=(strtol(b,NULL,16) >> 8);
 		}
 
-	}else if(ctype=='c'){
-		res=get_named_rgb(c,cval);
+	} else if(ctype == 'c') {
+		res = get_named_rgb(c, cval);
 		if(res) return res;
-	}else{
+	} else if(ctype == 'g') {
+		res = strtol(cval + 1, NULL, 16);
+	} else {
 		dtrace("illegal color specifier: %c: %s\n",ctype,cval);
 		return IMG_EFILE;
 	}
@@ -203,24 +206,25 @@ int read_color_table(FILE *file, struct color *table, int ncolors, int bpc)
 		bufptr=&buf[bpc];
 		
 		/* ...and look for 'c' specifier and its value */
-		token=strtok(bufptr,token_sep);
-		for(i=0; i<5 && token; i++){
-			if(token[0]=='c'){
-				char cval[XPM_MAX_LINE+1];
-				ctype=token[0];
+		token = strtok(bufptr,token_sep);
+		
+		for(i = 0; i < 5 && token; i++) {
+			if(token[0] == 'c' || token[0] == 'g') {
+				char cval[XPM_MAX_LINE + 1];
+				ctype = token[0];
 
-				cval[0]='\0';
-				while((token=strtok(NULL,token_sep))){
-					if(strlen(token)>1)
-						strcat(cval,token);
+				cval[0] = '\0';
+				while((token = strtok(NULL, token_sep))){
+					if(strlen(token) > 1)
+						strcat(cval, token);
 					else
 						break;
 				}
 
 				if(!ctype || !strlen(cval)) return IMG_EFILE;
-				if(!parse_color(&table[ncolors],ctype,cval)) break;
+				if(!parse_color(&table[ncolors], ctype, cval)) break;
 			}
-			token=strtok(NULL,token_sep);
+			token = strtok(NULL,token_sep);
 		}
 	}
 	return 0;
